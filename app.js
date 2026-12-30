@@ -2,6 +2,7 @@ import { episodes } from './episodes.js';
 import { play, toggleSound, isSoundOn } from './sound.js';
 
 const hero = document.querySelector('#hero-art');
+const heroStage = hero.closest('.hero');
 const timeline = document.querySelector('#timeline');
 const list = document.querySelector('#timeline-items');
 const quotes = [
@@ -54,6 +55,37 @@ let lastY = 0;
 let down = false;
 let didMove = false;
 let dragSoundAt = 0;
+let activeTipTile = null;
+
+const heroTip = document.createElement('div');
+heroTip.className = 'hero-tip';
+heroTip.hidden = true;
+heroTip.setAttribute('aria-hidden', 'true');
+heroStage.append(heroTip);
+
+function hideHeroTip() {
+  heroTip.hidden = true;
+  activeTipTile = null;
+  hero.querySelectorAll('.hero-tile.is-active').forEach(tile => tile.classList.remove('is-active'));
+}
+
+function showHeroTip(tile) {
+  activeTipTile = tile;
+  heroTip.textContent = tile.dataset.quote;
+  heroTip.hidden = false;
+  heroTip.style.visibility = 'hidden';
+  const stageRect = heroStage.getBoundingClientRect();
+  const tileRect = tile.getBoundingClientRect();
+  const tipWidth = heroTip.offsetWidth;
+  const tipHeight = heroTip.offsetHeight;
+  const x = Math.max(12, Math.min(stageRect.width - tipWidth - 12, tileRect.left - stageRect.left + tileRect.width / 2 - tipWidth / 2));
+  let y = tileRect.bottom - stageRect.top + 8;
+  if (y + tipHeight > stageRect.height - 12) y = tileRect.top - stageRect.top - tipHeight - 8;
+  y = Math.max(12, Math.min(stageRect.height - tipHeight - 12, y));
+  heroTip.style.left = `${x}px`;
+  heroTip.style.top = `${y}px`;
+  heroTip.style.visibility = 'visible';
+}
 
 function makeTile(index, plane, isPrimary) {
   const tile = document.createElement('button');
@@ -73,10 +105,27 @@ function makeTile(index, plane, isPrimary) {
   image.draggable = false;
   tile.append(image);
   plane.append(tile);
-  tile.addEventListener('pointerenter', () => play('hover'));
+  tile.addEventListener('pointerenter', event => {
+    if (down && didMove) return;
+    play('hover');
+    showHeroTip(tile);
+  });
+  tile.addEventListener('pointerleave', event => {
+    if (event.pointerType === 'touch') return;
+    if (activeTipTile === tile) hideHeroTip();
+  });
+  tile.addEventListener('focus', () => showHeroTip(tile));
+  tile.addEventListener('blur', () => {
+    if (activeTipTile === tile) hideHeroTip();
+  });
   tile.addEventListener('click', () => {
     if (!didMove) {
-      tile.classList.toggle('is-active');
+      const alreadyActive = activeTipTile === tile && tile.classList.contains('is-active');
+      hideHeroTip();
+      if (!alreadyActive) {
+        tile.classList.add('is-active');
+        showHeroTip(tile);
+      }
       play('click');
     }
   });
@@ -109,8 +158,8 @@ function placeArtwork() {
   const titleBounds = {
     left: (width - titleWidth) / 2,
     right: (width + titleWidth) / 2,
-    top: mobile ? height * .59 : height * .5,
-    bottom: (mobile ? height * .59 : height * .5) + titleHeight
+    top: height * .5,
+    bottom: height * .5 + titleHeight
   };
   const portrait = document.querySelector('.hero-portrait-tile');
   portrait.style.width = mobile ? `${Math.min(width * .38, 148, height * .19)}px` : `${272 * scale}px`;
@@ -122,6 +171,7 @@ function placeArtwork() {
       let size;
       if (mobile) {
         size = Math.max(46, Math.min(78, desktopArtwork[index][2] * .36));
+        if (index === 13 && width <= 360) y = 18;
       } else {
         const [left, top, originalWidth, originalHeight] = desktopArtwork[index];
         size = originalWidth * scale;
@@ -300,6 +350,7 @@ window.addEventListener('pointermove', event => {
   const dy = event.clientY - lastY;
   if (Math.abs(event.clientX - startX) + Math.abs(event.clientY - startY) > 8) didMove = true;
   if (didMove) {
+    hideHeroTip();
     panX += dx;
     panY += dy;
     normalizePan();
@@ -319,6 +370,10 @@ window.addEventListener('pointercancel', () => {
   down = false;
   didMove = false;
 });
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('.hero-tile')) hideHeroTip();
+});
+window.addEventListener('blur', hideHeroTip);
 
 const portrait = document.querySelector('.hero-portrait-tile');
 portrait.addEventListener('click', () => {
