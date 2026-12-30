@@ -1,0 +1,8 @@
+Interface audio uses SND (snd-lib) sound kit 01, served from the official
+snd-lib v1.2.4 release on jsDelivr:
+https://cdn.jsdelivr.net/gh/snd-lib/snd-lib@v1.2.4/dist/browser/snd.js?kit=01
+
+SND audio is provided free for commercial and non-commercial use. The audio
+remains the intellectual property of its credited sound designers. SND's
+published terms and credits: https://snd.dev/
+Library source and MIT license: https://github.com/snd-lib/snd-lib
