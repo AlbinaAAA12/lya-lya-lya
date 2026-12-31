@@ -1,6 +1,7 @@
 """Generate high-resolution lettering PNGs from this site's episodes.js."""
 from __future__ import annotations
 
+import ast
 import json
 import math
 import os
@@ -181,14 +182,29 @@ def load_episodes() -> list[dict]:
     return episodes
 
 
+def load_quotes() -> list[str]:
+    source = (SITE / "app.js").read_text(encoding="utf-8")
+    match = re.search(r"const\s+quotes\s*=\s*\[(.*?)\]\s*;", source, re.S)
+    if not match:
+        raise ValueError("Couldn't find the quotes array in app.js")
+    values = [ast.literal_eval("'" + item + "'")
+              for item in re.findall(r"'((?:\\.|[^'\\])*)'", match.group(1))]
+    if len(values) < 14:
+        raise ValueError(f"Expected at least 14 quote strings, found {len(values)}")
+    return values[:14]
+
+
 def main() -> None:
     if not FONT_PATH.is_file():
         raise FileNotFoundError(f"Ink Free font not found. Set INK_FREE_FONT to its local file: {FONT_PATH}")
     episodes = load_episodes()
+    quotes = load_quotes()
     OUT.mkdir(parents=True, exist_ok=True)
     tight_line(OUT / "title.png", "а я Никита ля-ля-ля", 68, 78, 1, -3)
     hint_widths = uniform_lines([(OUT / "drag.png", "Потяни, чтобы рассмотреть"),
                                  (OUT / "scroll.png", "Всякое из 2026")], 16, 22.66, .5)
+    uniform_lines([(OUT / f"quote-{index}.png", quote) for index, quote in enumerate(quotes)],
+                  16, 22.66, .5)
 
     ids = set()
     date_items = []
@@ -213,6 +229,7 @@ def main() -> None:
 
     expected = {f"{stem}-{item_id}.png" for item_id in ids for stem in ("date", "name", "text")}
     expected |= {"title.png", "drag.png", "scroll.png", "footer.png", "number.png"}
+    expected |= {f"quote-{index}.png" for index in range(14)}
     actual = {item.name for item in OUT.glob("*.png")}
     if actual != expected:
         raise ValueError(f"Generated names mismatch. Missing {expected - actual}, extra {actual - expected}")

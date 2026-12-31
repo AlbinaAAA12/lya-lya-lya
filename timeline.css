@@ -113,8 +113,10 @@
 }
 
 .timeline-date-reveal .timeline-reveal__muted,
+.timeline-date-reveal .timeline-reveal__hatch,
 .timeline-date-reveal .timeline-reveal__color,
 .timeline-name-reveal .timeline-reveal__muted,
+.timeline-name-reveal .timeline-reveal__hatch,
 .timeline-name-reveal .timeline-reveal__color {
   width: 100%;
   height: 100%;
@@ -183,6 +185,7 @@
 }
 
 .timeline-reveal__muted,
+.timeline-reveal__hatch,
 .timeline-reveal__color {
   display: block;
   width: 100%;
@@ -194,7 +197,29 @@
 .timeline-reveal__muted {
   filter: grayscale(1) saturate(.35);
   opacity: var(--muted-opacity, .26);
-  transition: opacity 90ms linear;
+}
+
+.timeline-reveal__hatch {
+  position: absolute;
+  inset: 0 auto auto 0;
+  filter: grayscale(1);
+  opacity: var(--hatch-opacity, 0);
+  -webkit-mask-image: url('./assets/pencil-hatch.svg');
+  mask-image: url('./assets/pencil-hatch.svg');
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-mode: alpha;
+  mask-mode: alpha;
+  clip-path: inset(0 0 0 var(--hatch-left, 100%));
+}
+
+.timeline-date-reveal .timeline-reveal__hatch,
+.timeline-name-reveal .timeline-reveal__hatch,
+.timeline-copy .timeline-reveal__hatch {
+  -webkit-mask-image: url('./assets/pencil-hatch-fine.svg');
+  mask-image: url('./assets/pencil-hatch-fine.svg');
 }
 
 .timeline-reveal__color {
@@ -210,7 +235,37 @@
   mask-position: var(--mask-position);
   -webkit-mask-mode: alpha;
   mask-mode: alpha;
-  will-change: mask-position;
+}
+
+.timeline-reveal__stroke {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  opacity: var(--stroke-opacity, 0);
+  filter: saturate(1.08) contrast(1.02);
+  -webkit-mask-image: url('./assets/pencil-hatch.svg');
+  mask-image: url('./assets/pencil-hatch.svg');
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-mode: alpha;
+  mask-mode: alpha;
+  clip-path: polygon(
+    var(--band-top-left, -16%) 0,
+    var(--band-top-right, 0%) 0,
+    var(--band-bottom-right, -8%) 100%,
+    var(--band-bottom-left, -24%) 100%
+  );
+}
+
+.timeline-date-reveal .timeline-reveal__stroke,
+.timeline-name-reveal .timeline-reveal__stroke,
+.timeline-copy .timeline-reveal__stroke {
+  -webkit-mask-image: url('./assets/pencil-hatch-fine.svg');
+  mask-image: url('./assets/pencil-hatch-fine.svg');
 }
 
 .timeline-art-reveal {
@@ -219,13 +274,17 @@
 }
 
 .timeline-art-reveal .timeline-reveal__muted,
-.timeline-art-reveal .timeline-reveal__color {
+.timeline-art-reveal .timeline-reveal__hatch,
+.timeline-art-reveal .timeline-reveal__color,
+.timeline-art-reveal .timeline-reveal__stroke {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
 .timeline-art-reveal .timeline-reveal__color { object-fit: contain; }
+.timeline-art-reveal .timeline-reveal__hatch,
+.timeline-art-reveal .timeline-reveal__stroke { object-fit: contain; }
 
 .timeline-footer {
   position: relative;
@@ -326,6 +385,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .timeline-card { opacity: 1; transition: none; }
-  .timeline-reveal__color,
-  .timeline-thread__color { will-change: auto; }
 }

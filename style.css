@@ -25,7 +25,10 @@ button, a { color: inherit; font: inherit; }
 .sky-point, .sky-star { position: absolute; display: block; pointer-events: none; }
 .sky-point { width: var(--point-w); height: var(--point-h); border-radius: 50%; background: var(--point-color); transform: translate(-50%, -50%) rotate(var(--point-rotation)); }
 .sky-star { width: var(--star-size); height: var(--star-size); background: var(--star-color); clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%); transform: translate(-50%, -50%) rotate(var(--star-rotation)); }
-.hero-tip { position: absolute; z-index: 8; max-width: min(220px, calc(100vw - 24px)); padding: 6px 12px; border: 1px solid #ffffff24; border-radius: 5px; background: #131313ed; color: #fff4ea; font: 18px/1.25 var(--hand); text-align: center; pointer-events: none; }
+.hero-tip { position: absolute; z-index: 8; padding: 0; border: 0; background: transparent; color: transparent; pointer-events: none; }
+.hero-tip img { display: block; width: auto; height: auto; max-width: none; }
+.sky-point { opacity: .68; }
+.sky-star { opacity: .72; }
 .hero-nav { position: absolute; z-index: 7; inset: auto var(--gutter) max(22px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .hint { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; color: var(--ink); text-decoration: none; }
 .hint-lettering { display: block; width: auto; height: 22.66px; max-width: none; object-fit: contain; }
@@ -44,6 +47,9 @@ button, a { color: inherit; font: inherit; }
   .drag-icon { width: 14.25px; height: 14.25px; }
   .scroll-icon { width: 7.58px; height: 11.98px; }
   .hero-tip { max-width: min(220px, calc(100vw - 24px)); }
+}
+@media (max-width: 900px) and (max-height: 600px) {
+  .hero { min-height: 520px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }

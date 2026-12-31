@@ -35,12 +35,14 @@ const desktopItems = [
   [1761,821,139,139],[767,151,147,147]
 ];
 const mobilePositions = [
-  [52,81],[6,16],[8,66],[76,21],[70,72],[17,32],[17,85],
-  [90,33],[85,87],[31,9],[29,72],[94,12],[96,65],[49,23]
+  [52,81],[6,16],[15,63],[73,23],[66,72],[17,32],[17,85],
+  [90,33],[85,87],[32,10],[32,74],[88,12],[86,62],[46,26]
 ];
 const rotations = [-9,8,-4,9,-8,10,-7,6,-4,4,-8,7,-4,8];
 let panX = 0;
 let panY = 0;
+let gridShiftX = 0;
+let gridShiftY = 0;
 let down = false;
 let dragged = false;
 let startX = 0;
@@ -49,20 +51,45 @@ let lastX = 0;
 let lastY = 0;
 let lastDragSound = 0;
 let currentTile = null;
+let tipRevision = 0;
+let autoFrame = 0;
+let mouseInsideBoard = false;
+let mouseOverWidget = false;
+let heroIsVisible = true;
+let mouseX = 0;
+let mouseY = 0;
+let autoVelocityX = 0;
+let autoVelocityY = 0;
+let autoLastTime = 0;
+let mouseDeltaX = 0;
+let mouseDeltaY = 0;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function hideTip() {
+  tipRevision++;
   tip.hidden = true;
   currentTile = null;
   board.querySelectorAll('.is-active').forEach(item => item.classList.remove('is-active'));
 }
 
-function showTip(item) {
+async function showTip(item) {
   const quote = item.dataset.quote;
   if (!quote) return;
   currentTile = item;
-  tip.textContent = quote;
+  const revision = ++tipRevision;
+  const quoteImage = document.createElement('img');
+  quoteImage.alt = quote;
+  quoteImage.decoding = 'async';
+  const index = Number(item.dataset.index);
+  quoteImage.src = `./lettering/quote-${index}.png`;
+  tip.replaceChildren(quoteImage);
   tip.hidden = false;
   tip.style.visibility = 'hidden';
+  try { await quoteImage.decode(); } catch { return; }
+  if (revision !== tipRevision || currentTile !== item) return;
+  const scale = matchMedia('(max-width: 700px)').matches ? Math.min(1, window.innerWidth * .043 / 22.66) : 1;
+  quoteImage.style.width = `${quoteImage.naturalWidth / 4 * scale}px`;
+  quoteImage.style.height = 'auto';
   const stageRect = stage.getBoundingClientRect();
   const itemRect = item.getBoundingClientRect();
   const width = tip.offsetWidth;
@@ -79,12 +106,16 @@ function showTip(item) {
 function attachInteractions(item, { central = false, focusable = true } = {}) {
   item.addEventListener('pointerenter', event => {
     if (down && dragged) return;
-    if (event.pointerType !== 'touch') play('hover');
+    stopAutoPan();
+    mouseOverWidget = true;
+    play('hover');
     showTip(item);
   });
   item.addEventListener('pointerleave', event => {
     if (event.pointerType === 'touch') return;
     if (currentTile === item) hideTip();
+    mouseOverWidget = false;
+    startAutoPan();
   });
   if (focusable) {
     item.addEventListener('focus', () => showTip(item));
@@ -112,10 +143,11 @@ function attachInteractions(item, { central = false, focusable = true } = {}) {
   }
 }
 
-function makeArt(index, container, primary) {
+function makeArt(index, container, primary, centerArtwork = false) {
   const item = document.createElement('button');
   item.type = 'button';
   item.className = 'hero-item hero-artwork';
+  if (centerArtwork) item.classList.add('hero-center-art');
   item.dataset.index = String(index);
   item.dataset.quote = quotes[index];
   item.style.setProperty('--tilt', `${rotations[index]}deg`);
@@ -131,6 +163,7 @@ function makeArt(index, container, primary) {
   item.append(image);
   container.append(item);
   attachInteractions(item, { focusable: primary });
+  return item;
 }
 
 function makeCenter(container, primary) {
@@ -152,20 +185,43 @@ function makeCenter(container, primary) {
   container.append(center);
 }
 
-function makePlane(offsetX, offsetY, primary) {
-  const plane = document.createElement('div');
-  plane.className = 'hero-plane';
-  plane.style.setProperty('--plane-x', `${offsetX * 100}%`);
-  plane.style.setProperty('--plane-y', `${offsetY * 100}%`);
-  if (!primary) plane.setAttribute('aria-hidden', 'true');
-  board.append(plane);
+function positiveMod(value, modulus) {
+  return ((value % modulus) + modulus) % modulus;
+}
+
+function populatePlane(plane) {
+  const { element, contentX, contentY } = plane;
+  const accessible = contentX === 0 && contentY === 0;
+  const hasPortrait = positiveMod(contentX, 3) === 0 && positiveMod(contentY, 3) === 0;
+  element.replaceChildren();
+  if (accessible) element.removeAttribute('aria-hidden');
+  else element.setAttribute('aria-hidden', 'true');
   const stars = document.createElement('div');
   stars.className = 'star-field';
   stars.setAttribute('aria-hidden', 'true');
-  plane.append(stars);
-  for (let index = 0; index < 14; index++) makeArt(index, plane, primary);
-  makeCenter(plane, primary);
-  return plane;
+  element.append(stars);
+  for (let index = 0; index < 14; index++) makeArt(index, element, accessible);
+  if (hasPortrait) {
+    makeCenter(element, accessible);
+    return;
+  }
+  const seed = positiveMod(contentX * 37 + contentY * 19, 14);
+  const count = positiveMod(contentX + contentY, 2) === 0 ? 2 : 1;
+  const indices = [seed, positiveMod(seed + 5 + Math.abs(contentX * contentY), 14)];
+  for (let index = 0; index < count; index++) {
+    const item = makeArt(indices[index], element, accessible, true);
+    item.style.setProperty('--tilt', `${index === 0 ? -5 : 6}deg`);
+    item.dataset.centerSlot = String(index);
+  }
+}
+
+function makePlane(gridX, gridY) {
+  const plane = document.createElement('div');
+  plane.className = 'hero-plane';
+  board.append(plane);
+  const result = { element: plane, gridX, gridY, contentX: gridX - gridShiftX, contentY: gridY - gridShiftY };
+  populatePlane(result);
+  return result;
 }
 
 function radicalInverse(value, base) {
@@ -239,10 +295,47 @@ function placeDecorations(plane, width, height, mobile, centerBounds) {
   }
 }
 
+function resolveArtworkSpacing(plane, width, height, mobile) {
+  const items = [...plane.querySelectorAll('.hero-artwork:not(.hero-center-art)')];
+  const gapX = width * .045;
+  const gapY = height * .045;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let first = 0; first < items.length; first++) {
+      for (let second = first + 1; second < items.length; second++) {
+        const a = items[first];
+        const b = items[second];
+        const sizeA = Number.parseFloat(a.style.getPropertyValue('--size'));
+        const sizeB = Number.parseFloat(b.style.getPropertyValue('--size'));
+        const ax = Number.parseFloat(a.style.left);
+        const ay = Number.parseFloat(a.style.top);
+        const bx = Number.parseFloat(b.style.left);
+        const by = Number.parseFloat(b.style.top);
+        const requiredX = (sizeA + sizeB) / 2 + gapX;
+        const requiredY = (sizeA + sizeB) / 2 + gapY;
+        const deltaX = bx - ax;
+        const deltaY = by - ay;
+        if (Math.abs(deltaX) >= requiredX || Math.abs(deltaY) >= requiredY) continue;
+        const moveX = requiredX - Math.abs(deltaX);
+        const moveY = requiredY - Math.abs(deltaY);
+        if (moveX < moveY) {
+          const direction = deltaX < 0 ? -1 : 1;
+          const next = Math.max(sizeB / 2 + 8, Math.min(width - sizeB / 2 - 8, bx + direction * moveX));
+          b.style.left = `${next}px`;
+        } else {
+          const direction = deltaY < 0 ? -1 : 1;
+          const bottom = mobile ? 56 : 64;
+          const next = Math.max(sizeB / 2 + 8, Math.min(height - bottom - sizeB / 2, by + direction * moveY));
+          b.style.top = `${next}px`;
+        }
+      }
+    }
+  }
+}
+
 const planes = [];
 for (let row = -1; row <= 1; row++) {
   for (let column = -1; column <= 1; column++) {
-    planes.push(makePlane(column, row, column === 0 && row === 0));
+    planes.push(makePlane(column, row));
   }
 }
 
@@ -264,10 +357,12 @@ function placeBoard() {
     top: centerY - stackHeight / 2,
     bottom: centerY + stackHeight / 2
   };
+  const compactLandscape = !mobile && (height < 600 || bounds.top < 150);
 
-  planes.forEach(plane => {
-    const primary = !plane.hasAttribute('aria-hidden');
-    plane.querySelectorAll('.hero-artwork').forEach(item => {
+  planes.forEach(planeData => {
+    const plane = planeData.element;
+    const primary = planeData.contentX === 0 && planeData.contentY === 0;
+    plane.querySelectorAll('.hero-artwork:not(.hero-center-art)').forEach(item => {
       const index = Number(item.dataset.index);
       let x;
       let y;
@@ -276,24 +371,45 @@ function placeBoard() {
         [x, y] = mobilePositions[index];
         const sourceWidth = desktopItems[index][2];
         size = Math.max(44, Math.min(68, sourceWidth * .31));
+        if (width <= 360 && index === 2) { x = 15; y = height < 680 ? 66 : 63; size = 38; }
+        if (width <= 360 && index === 10) { x = 32; y = 74; size = 44; }
+        if (width <= 360 && index === 12) { x = 86; y = height < 680 ? 66 : 62; }
       } else {
         const [left, top, sourceWidth] = desktopItems[index];
         size = sourceWidth * scale;
         x = (left + sourceWidth / 2) / 1920 * 100;
         y = (top + desktopItems[index][3] / 2) / 1465 * 100;
+        if (index === 2) x = 10.5;
+        if (index === 12) x = 89;
+        if (index === 9) x = 25;
+        if (index === 13) x = 46;
         if (index === 10) x = 26;
         if (index === 4) x = 74;
+        if (compactLandscape && index === 3) x = 64;
       }
       let px = width * x / 100;
       let py = height * y / 100;
+      const shortTopTile = compactLandscape && [3, 9, 13].includes(index);
+      if (shortTopTile) {
+        const fixedX = index === 3 ? 64 : index === 9 ? 25 : 46;
+        px = width * fixedX / 100;
+        py = Math.min(py, bounds.top - 16 - size / 2);
+      }
       const padding = mobile ? 8 : 64;
       const intersectsCenter = px + size / 2 > bounds.left - (mobile ? 6 : 64)
         && px - size / 2 < bounds.right + (mobile ? 6 : 64)
         && py + size / 2 > bounds.top - (mobile ? 6 : 64)
         && py - size / 2 < bounds.bottom + (mobile ? 6 : 64);
-      if (intersectsCenter && index !== 0) {
-        if (px < width / 2) px = bounds.left - padding - size / 2;
-        else px = bounds.right + padding + size / 2;
+      if (intersectsCenter && index !== 0 && !shortTopTile) {
+        const candidates = [
+          { x: bounds.left - padding - size / 2, y: py, distance: Math.abs(px - (bounds.left - padding - size / 2)) },
+          { x: bounds.right + padding + size / 2, y: py, distance: Math.abs(px - (bounds.right + padding + size / 2)) },
+          { x: px, y: bounds.top - padding - size / 2, distance: Math.abs(py - (bounds.top - padding - size / 2)) },
+          { x: px, y: bounds.bottom + padding + size / 2, distance: Math.abs(py - (bounds.bottom + padding + size / 2)) }
+        ].filter(candidate => candidate.x >= size / 2 + 8 && candidate.x <= width - size / 2 - 8
+          && candidate.y >= size / 2 + 8 && candidate.y <= height - (mobile ? 56 : 64) - size / 2);
+        candidates.sort((a, b) => a.distance - b.distance);
+        if (candidates.length) { px = candidates[0].x; py = candidates[0].y; }
       }
       px = Math.max(size / 2 + 8, Math.min(width - size / 2 - 8, px));
       const bottomClearance = mobile ? 56 : 64;
@@ -302,29 +418,172 @@ function placeBoard() {
       item.style.left = `${px}px`;
       item.style.top = `${py}px`;
     });
+    resolveArtworkSpacing(plane, width, height, mobile);
 
     const center = plane.querySelector('.hero-center');
-    center.style.width = `${centerWidth}px`;
-    center.style.setProperty('--portrait-width', `${portraitWidth}px`);
-    center.style.setProperty('--center-gap', `${gap}px`);
-    center.style.left = `${width / 2}px`;
-    center.style.top = `${centerY}px`;
+    if (center) {
+      center.style.width = `${centerWidth}px`;
+      center.style.setProperty('--portrait-width', `${portraitWidth}px`);
+      center.style.setProperty('--center-gap', `${gap}px`);
+      center.style.left = `${width / 2}px`;
+      center.style.top = `${centerY}px`;
+    }
+    const centerArts = [...plane.querySelectorAll('.hero-center-art')];
+    const centerArtSize = mobile ? 44 : Math.max(54, Math.min(84, 132 * scale));
+    const centerArtSpread = mobile ? 38 : Math.max(58, centerArtSize * .95);
+    centerArts.forEach(item => {
+      const slot = Number(item.dataset.centerSlot);
+      const offset = centerArts.length === 1 ? 0 : (slot === 0 ? -centerArtSpread : centerArtSpread);
+      item.style.setProperty('--size', `${centerArtSize}px`);
+      item.style.left = `${width / 2 + offset}px`;
+      item.style.top = `${height / 2}px`;
+    });
     placeDecorations(plane, width, height, mobile, bounds);
   });
+  syncPlaneTransforms();
+}
+
+function syncPlaneTransforms() {
+  const width = board.clientWidth || innerWidth;
+  const height = board.clientHeight || innerHeight;
+  for (const plane of planes) {
+    plane.element.style.transform = `translate3d(${plane.gridX * width + panX}px, ${plane.gridY * height + panY}px, 0)`;
+  }
+}
+
+function recycleColumn(direction) {
+  const width = board.clientWidth || innerWidth;
+  panX += direction > 0 ? -width : width;
+  gridShiftX += direction;
+  for (const plane of planes) plane.gridX += direction;
+  const gridValues = planes.map(plane => plane.gridX);
+  const minimum = Math.min(...gridValues);
+  const maximum = Math.max(...gridValues);
+  const edge = direction > 0 ? maximum : minimum;
+  const destination = direction > 0 ? minimum - 1 : maximum + 1;
+  const rows = [...new Set(planes.map(plane => plane.gridY))];
+  for (const row of rows) {
+    const plane = planes.find(item => item.gridY === row && item.gridX === edge);
+    plane.gridX = destination;
+    plane.contentX = destination - gridShiftX;
+    populatePlane(plane);
+  }
+}
+
+function recycleRow(direction) {
+  const height = board.clientHeight || innerHeight;
+  panY += direction > 0 ? -height : height;
+  gridShiftY += direction;
+  for (const plane of planes) plane.gridY += direction;
+  const gridValues = planes.map(plane => plane.gridY);
+  const minimum = Math.min(...gridValues);
+  const maximum = Math.max(...gridValues);
+  const edge = direction > 0 ? maximum : minimum;
+  const destination = direction > 0 ? minimum - 1 : maximum + 1;
+  const columns = [...new Set(planes.map(plane => plane.gridX))];
+  for (const column of columns) {
+    const plane = planes.find(item => item.gridX === column && item.gridY === edge);
+    plane.gridY = destination;
+    plane.contentY = destination - gridShiftY;
+    populatePlane(plane);
+  }
 }
 
 function moveBoard(dx, dy) {
   const width = board.clientWidth || innerWidth;
   const height = board.clientHeight || innerHeight;
-  panX = ((panX + dx + width / 2) % width + width) % width - width / 2;
-  panY = ((panY + dy + height / 2) % height + height) % height - height / 2;
-  board.style.setProperty('--pan-x', `${panX}px`);
-  board.style.setProperty('--pan-y', `${panY}px`);
+  panX += dx;
+  panY += dy;
+  let recycled = false;
+  while (panX > width / 2) { recycleColumn(1); recycled = true; }
+  while (panX < -width / 2) { recycleColumn(-1); recycled = true; }
+  while (panY > height / 2) { recycleRow(1); recycled = true; }
+  while (panY < -height / 2) { recycleRow(-1); recycled = true; }
+  if (recycled) placeBoard();
+  else syncPlaneTransforms();
 }
+
+function isOverAnyWidget(event) {
+  if (event.target.closest('.hero-artwork')) return true;
+  return [...board.querySelectorAll('.hero-center')].some(center => {
+    const rect = center.getBoundingClientRect();
+    return event.clientX >= rect.left && event.clientX <= rect.right
+      && event.clientY >= rect.top && event.clientY <= rect.bottom;
+  });
+}
+
+function stopAutoPan() {
+  if (autoFrame) cancelAnimationFrame(autoFrame);
+  autoFrame = 0;
+  autoVelocityX = 0;
+  autoVelocityY = 0;
+  autoLastTime = 0;
+  mouseDeltaX = 0;
+  mouseDeltaY = 0;
+}
+
+function autoPanFrame(timestamp) {
+  autoFrame = 0;
+  if (reduceMotion || !mouseInsideBoard || mouseOverWidget || !heroIsVisible || down) return;
+  const deltaTime = autoLastTime ? Math.min(.05, (timestamp - autoLastTime) / 1000) : 1 / 60;
+  autoLastTime = timestamp;
+  const rect = board.getBoundingClientRect();
+  const nx = (mouseX - rect.left) / rect.width;
+  const ny = (mouseY - rect.top) / rect.height;
+  let targetX = (.5 - nx) * 240;
+  let targetY = (.5 - ny) * 200;
+  if (nx < .08) targetX += 100;
+  else if (nx > .92) targetX -= 100;
+  if (ny < .08) targetY += 80;
+  else if (ny > .92) targetY -= 80;
+  targetX = Math.max(-230, Math.min(230, targetX - mouseDeltaX * .12 / deltaTime));
+  targetY = Math.max(-220, Math.min(220, targetY - mouseDeltaY * .12 / deltaTime));
+  mouseDeltaX = 0;
+  mouseDeltaY = 0;
+  const easing = 1 - Math.exp(-deltaTime / .18);
+  autoVelocityX += (targetX - autoVelocityX) * easing;
+  autoVelocityY += (targetY - autoVelocityY) * easing;
+  if (Math.abs(autoVelocityX) + Math.abs(autoVelocityY) > .15) moveBoard(autoVelocityX * deltaTime, autoVelocityY * deltaTime);
+  if (Math.abs(autoVelocityX) + Math.abs(autoVelocityY) > 1 || Math.abs(targetX) + Math.abs(targetY) > 2) {
+    autoFrame = requestAnimationFrame(autoPanFrame);
+  } else {
+    autoLastTime = 0;
+  }
+}
+
+function startAutoPan() {
+  if (reduceMotion || !mouseInsideBoard || mouseOverWidget || !heroIsVisible || autoFrame) return;
+  autoFrame = requestAnimationFrame(autoPanFrame);
+}
+
+board.addEventListener('pointermove', event => {
+  if (event.pointerType !== 'mouse' || down) return;
+  mouseInsideBoard = true;
+  mouseX = event.clientX;
+  mouseY = event.clientY;
+  mouseDeltaX += event.movementX || 0;
+  mouseDeltaY += event.movementY || 0;
+  mouseOverWidget = isOverAnyWidget(event);
+  if (mouseOverWidget) stopAutoPan();
+  else startAutoPan();
+});
+board.addEventListener('pointerleave', () => {
+  mouseInsideBoard = false;
+  mouseOverWidget = false;
+  stopAutoPan();
+});
+
+const visibilityObserver = new IntersectionObserver(entries => {
+  heroIsVisible = entries.some(entry => entry.isIntersecting);
+  if (!heroIsVisible) stopAutoPan();
+  else if (mouseInsideBoard && !mouseOverWidget) startAutoPan();
+}, { threshold: .05 });
+visibilityObserver.observe(stage);
 
 board.addEventListener('pointerdown', event => {
   down = true;
   dragged = false;
+  stopAutoPan();
   startX = lastX = event.clientX;
   startY = lastY = event.clientY;
 });
@@ -348,6 +607,7 @@ window.addEventListener('pointermove', event => {
 });
 window.addEventListener('pointerup', () => {
   down = false;
+  if (mouseInsideBoard && !mouseOverWidget) startAutoPan();
   setTimeout(() => { dragged = false; }, 50);
 });
 window.addEventListener('pointercancel', () => {
