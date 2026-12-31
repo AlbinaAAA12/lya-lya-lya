@@ -26,23 +26,11 @@ export function initTimeline(episodes, play = () => {}) {
     muted.alt = '';
     muted.setAttribute('aria-hidden', 'true');
     muted.draggable = false;
-    const hatch = document.createElement('img');
-    hatch.className = 'timeline-reveal__hatch';
-    hatch.src = path;
-    hatch.alt = '';
-    hatch.setAttribute('aria-hidden', 'true');
-    hatch.draggable = false;
     const color = document.createElement('img');
     color.className = 'timeline-reveal__color';
     color.src = path;
     color.alt = alt;
     color.draggable = false;
-    const stroke = document.createElement('img');
-    stroke.className = 'timeline-reveal__stroke';
-    stroke.src = path;
-    stroke.alt = '';
-    stroke.setAttribute('aria-hidden', 'true');
-    stroke.draggable = false;
     if (className.includes('timeline-date-reveal') || className.includes('timeline-name-reveal')) {
       const targetHeight = className.includes('timeline-date-reveal') ? 27.65 : 19.5;
       const setLetteringSize = () => {
@@ -55,7 +43,7 @@ export function initTimeline(episodes, play = () => {}) {
       muted.addEventListener('load', setLetteringSize, { once: true });
       if (color.complete) setLetteringSize();
     }
-    reveal.append(muted, hatch, color, stroke);
+    reveal.append(muted, color);
     return reveal;
   }
 
@@ -146,33 +134,28 @@ export function initTimeline(episodes, play = () => {}) {
   section.replaceChildren(body, footer);
 
   const clamp = value => Math.max(0, Math.min(1, value));
-  function setPaintProgress(reveal, progress) {
-    const hatchProgress = clamp(progress / 0.18);
-    const colorProgress = clamp((progress - 0.18) / 0.82);
-    const easedColor = 1 - (1 - colorProgress) ** 1.12;
-    reveal.style.setProperty('--mask-position', `${100 * (1 - easedColor)}% 0`);
-    reveal.style.setProperty('--muted-opacity', `${0.26 * (1 - colorProgress)}`);
-    reveal.style.setProperty('--hatch-opacity', `${0.72 * (1 - colorProgress)}`);
-    reveal.style.setProperty('--hatch-left', `${100 * (1 - hatchProgress)}%`);
-
-    if (colorProgress >= 1) {
-      reveal.style.setProperty('--stroke-opacity', '0');
+  function revealOnce(reveal) {
+    if (reveal.classList.contains('is-revealing') || reveal.classList.contains('is-revealed')) return;
+    if (reducedMotion) {
+      reveal.classList.add('is-revealed');
       return;
     }
-    const strokeProgress = colorProgress * 8;
-    const pass = Math.min(7, Math.floor(strokeProgress));
-    const withinPass = strokeProgress - pass;
-    const sweep = pass % 2 === 0 ? withinPass : 1 - withinPass;
-    const isArt = reveal.classList.contains('timeline-art-reveal');
-    const bandWidth = isArt ? 0.145 : 0.085;
-    const bandLeft = easedColor - bandWidth / 2 + (sweep - 0.5) * 0.065;
-    const slant = 0.04;
-    reveal.style.setProperty('--band-top-left', `${(bandLeft + slant) * 100}%`);
-    reveal.style.setProperty('--band-top-right', `${(bandLeft + bandWidth + slant) * 100}%`);
-    reveal.style.setProperty('--band-bottom-right', `${(bandLeft + bandWidth - slant) * 100}%`);
-    reveal.style.setProperty('--band-bottom-left', `${(bandLeft - slant) * 100}%`);
-    reveal.style.setProperty('--stroke-opacity', `${0.34 * Math.min(1, colorProgress * 12)}`);
+    reveal.classList.add('is-revealing');
+    const finish = () => {
+      reveal.classList.add('is-revealed');
+      reveal.classList.remove('is-revealing');
+    };
+    reveal.addEventListener('transitionend', finish, { once: true });
+    window.setTimeout(finish, 390);
   }
+
+  const revealObserver = reducedMotion ? null : new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) revealOnce(entry.target);
+  }, { rootMargin: '0px 0px -12% 0px', threshold: 0 });
+  section.querySelectorAll('.timeline-reveal').forEach(reveal => {
+    if (reducedMotion) revealOnce(reveal);
+    else revealObserver.observe(reveal);
+  });
 
   let frame = 0;
   function updateScrollPaint() {
@@ -185,18 +168,8 @@ export function initTimeline(episodes, play = () => {}) {
     const threadProgress = atBottom ? 1 : clamp((paintLineDocumentY - bodyDocumentTop) / Math.max(1, bodyRect.height));
     body.style.setProperty('--thread-progress', `${threadProgress * 100}%`);
 
-    for (const row of list.children) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom < -viewportHeight * 0.4 || rect.top > viewportHeight * 1.5) continue;
-      const stages = [0, 0.14, 0.27];
-      row.querySelectorAll('.timeline-reveal').forEach((reveal, revealIndex) => {
-        const stage = stages[Math.min(revealIndex, stages.length - 1)];
-        const revealTop = reveal.getBoundingClientRect().top;
-        const revealProgress = atBottom || reducedMotion
-          ? 1
-          : clamp((viewportHeight * 0.88 - revealTop) / (viewportHeight * 0.36));
-        setPaintProgress(reveal, atBottom || reducedMotion ? 1 : clamp((revealProgress - stage) / (1 - stage)));
-      });
+    for (const reveal of section.querySelectorAll('.timeline-reveal')) {
+      if (atBottom || reveal.getBoundingClientRect().top <= viewportHeight * 0.88) revealOnce(reveal);
     }
   }
 
@@ -206,7 +179,6 @@ export function initTimeline(episodes, play = () => {}) {
   }
 
   if (reducedMotion) {
-    for (const reveal of section.querySelectorAll('.timeline-reveal')) setPaintProgress(reveal, 1);
     for (const card of section.querySelectorAll('.timeline-card')) card.classList.add('is-visible');
   } else {
     const observer = new IntersectionObserver(entries => {

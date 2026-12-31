@@ -35,8 +35,8 @@ const desktopItems = [
   [1761,821,139,139],[767,151,147,147]
 ];
 const mobilePositions = [
-  [52,81],[6,16],[15,63],[73,23],[66,72],[17,32],[17,85],
-  [90,33],[85,87],[32,10],[32,74],[88,12],[86,62],[46,26]
+  [52,81],[6,16],[15,65],[73,23],[66,72],[17,35],[17,85],
+  [90,36],[85,87],[32,10],[32,74],[88,12],[86,64],[46,26]
 ];
 const rotations = [-9,8,-4,9,-8,10,-7,6,-4,4,-8,7,-4,8];
 let panX = 0;
@@ -350,7 +350,7 @@ function placeBoard() {
   const titleHeight = centerWidth * 73.5 / 546;
   const portraitHeight = portraitWidth * 234 / 272;
   const stackHeight = portraitHeight + gap + titleHeight;
-  const centerY = mobile ? height / 2 : height / 2 - stackHeight / 2 + titleHeight;
+  const centerY = mobile ? height * .465 : height / 2 - stackHeight / 2 + titleHeight;
   const bounds = {
     left: (width - centerWidth) / 2,
     right: (width + centerWidth) / 2,
@@ -371,9 +371,11 @@ function placeBoard() {
         [x, y] = mobilePositions[index];
         const sourceWidth = desktopItems[index][2];
         size = Math.max(44, Math.min(68, sourceWidth * .31));
-        if (width <= 360 && index === 2) { x = 15; y = height < 680 ? 66 : 63; size = 38; }
+        if (width <= 360 && index === 2) { x = 15; y = 66; size = 38; }
         if (width <= 360 && index === 10) { x = 32; y = 74; size = 44; }
-        if (width <= 360 && index === 12) { x = 86; y = height < 680 ? 66 : 62; }
+        if (width > 360 && height < 680 && index === 2) { x = 15; y = 67; }
+        if (width <= 360 && index === 12) { x = 86; y = 66; }
+        if (width > 360 && height < 680 && index === 12) { x = 86; y = 67; }
       } else {
         const [left, top, sourceWidth] = desktopItems[index];
         size = sourceWidth * scale;
