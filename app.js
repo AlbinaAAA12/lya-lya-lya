@@ -586,6 +586,11 @@ function cancelGesture(suppressClick = true) {
   } catch {}
 }
 
+function syncBoardTouchAction() {
+  const topHasLeftScreen = stage.getBoundingClientRect().top < -1;
+  board.style.touchAction = topHasLeftScreen ? 'pan-y pinch-zoom' : 'pinch-zoom';
+}
+
 function recentDragVelocity() {
   const now = performance.now();
   const samples = dragSamples.filter(sample => now - sample.time <= 120);
@@ -684,14 +689,14 @@ window.addEventListener('pointermove', event => {
   const distanceX = Math.abs(totalX);
   const distanceY = Math.abs(totalY);
   const pointerIsTouch = gesturePointerType === 'touch';
-  if (pointerIsTouch && distanceY >= 6 && distanceY > distanceX * 1.15 && !dragged) {
+  const pagePanActive = pointerIsTouch && board.style.touchAction.includes('pan-y');
+  const dragThreshold = pointerIsTouch ? 6 : 4;
+  const thresholdReached = Math.hypot(totalX, totalY) >= dragThreshold
+    && (!pagePanActive || distanceX > distanceY * 1.15);
+  if (pagePanActive && !dragged && Math.hypot(totalX, totalY) >= dragThreshold && !thresholdReached) {
     cancelGesture(true);
     return;
   }
-  const dragThreshold = pointerIsTouch ? 6 : 4;
-  const thresholdReached = pointerIsTouch
-    ? distanceX >= dragThreshold && distanceX > distanceY * 1.15
-    : Math.hypot(totalX, totalY) >= dragThreshold;
   if (!dragged && thresholdReached) {
     if (!dragged) hideTip();
     dragged = true;
@@ -748,21 +753,28 @@ document.addEventListener('pointerdown', event => {
   if (!event.target.closest('.hero-item')) hideTip();
 });
 board.addEventListener('wheel', event => {
-  const shifted = event.shiftKey && Math.abs(event.deltaX) < Math.abs(event.deltaY);
-  const horizontal = shifted ? event.deltaY : event.deltaX;
-  if (Math.abs(horizontal) < .1 || (!shifted && Math.abs(event.deltaX) <= Math.abs(event.deltaY))) return;
+  if (event.ctrlKey || window.scrollY > 1 || stage.getBoundingClientRect().top < -1) return;
+  const shifted = event.shiftKey;
+  const deltaX = shifted ? (event.deltaX || event.deltaY) : event.deltaX;
+  const deltaY = shifted ? 0 : event.deltaY;
+  if (Math.abs(deltaX) < .1 && Math.abs(deltaY) < .1) return;
   event.preventDefault();
   stopAutoPan();
   stopInertia();
-  moveBoard(-horizontal, 0);
+  moveBoard(-deltaX, -deltaY);
 }, { passive: false });
 window.addEventListener('scroll', () => {
+  syncBoardTouchAction();
   stopInertia();
   if (down && gesturePointerType === 'touch' && !dragged) cancelGesture(true);
 }, { passive: true });
 window.addEventListener('blur', hideTip);
-window.addEventListener('resize', placeBoard);
+window.addEventListener('resize', () => {
+  placeBoard();
+  syncBoardTouchAction();
+});
 document.querySelector('.scroll-hint').addEventListener('click', () => play('click'));
 
 initTimeline(episodes, play);
 placeBoard();
+syncBoardTouchAction();
