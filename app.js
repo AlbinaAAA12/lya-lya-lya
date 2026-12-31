@@ -135,16 +135,7 @@ function makeArt(index, container, primary) {
 
 function makeCenter(container, primary) {
   const center = document.createElement('div');
-  center.className = 'hero-item hero-center';
-  center.dataset.index = '14';
-  center.dataset.quote = quotes[14];
-  center.setAttribute('role', primary ? 'button' : 'presentation');
-  center.setAttribute('aria-label', `${imageLabels[14]}. ${quotes[14]}`);
-  if (primary) center.tabIndex = 0;
-  else {
-    center.tabIndex = -1;
-    center.setAttribute('aria-hidden', 'true');
-  }
+  center.className = 'hero-center';
   const portrait = document.createElement('img');
   portrait.className = 'hero-portrait';
   portrait.src = './assets/hero-14.png';
@@ -159,7 +150,6 @@ function makeCenter(container, primary) {
   title.append(lettering);
   center.append(portrait, title);
   container.append(center);
-  attachInteractions(center, { central: true, focusable: primary });
 }
 
 function makePlane(offsetX, offsetY, primary) {
@@ -169,9 +159,84 @@ function makePlane(offsetX, offsetY, primary) {
   plane.style.setProperty('--plane-y', `${offsetY * 100}%`);
   if (!primary) plane.setAttribute('aria-hidden', 'true');
   board.append(plane);
+  const stars = document.createElement('div');
+  stars.className = 'star-field';
+  stars.setAttribute('aria-hidden', 'true');
+  plane.append(stars);
   for (let index = 0; index < 14; index++) makeArt(index, plane, primary);
   makeCenter(plane, primary);
   return plane;
+}
+
+function radicalInverse(value, base) {
+  let result = 0;
+  let fraction = 1 / base;
+  while (value > 0) {
+    result += (value % base) * fraction;
+    value = Math.floor(value / base);
+    fraction /= base;
+  }
+  return result;
+}
+
+function placeDecorations(plane, width, height, mobile, centerBounds) {
+  const field = plane.querySelector('.star-field');
+  field.replaceChildren();
+  const artwork = [...plane.querySelectorAll('.hero-artwork')].map(item => ({
+    x: Number.parseFloat(item.style.left),
+    y: Number.parseFloat(item.style.top),
+    size: Number.parseFloat(item.style.getPropertyValue('--size'))
+  }));
+  const points = [];
+  const target = mobile ? 16 : 29;
+  const minimumDistance = mobile ? 24 : 38;
+  for (let seed = 41; points.length < target && seed < 1800; seed++) {
+    const x = 14 + radicalInverse(seed, 2) * (width - 28);
+    const y = 18 + radicalInverse(seed, 3) * (height - 36);
+    const size = 3 + (seed * 7 % 4);
+    const centerCollision = x > centerBounds.left - 20 && x < centerBounds.right + 20
+      && y > centerBounds.top - 20 && y < centerBounds.bottom + 20;
+    const artCollision = artwork.some(item => Math.abs(x - item.x) < item.size / 2 + 10
+      && Math.abs(y - item.y) < item.size / 2 + 10);
+    const crowded = points.some(point => Math.hypot(point.x - x, point.y - y) < minimumDistance);
+    if (centerCollision || artCollision || crowded) continue;
+    points.push({ x, y, size, seed });
+  }
+  for (const point of points) {
+    const dot = document.createElement('span');
+    dot.className = 'sky-point';
+    const color = point.seed % 13 === 0 ? '#EACB91' : point.seed % 3 === 0 ? '#BFE69A' : '#F2EFEA';
+    dot.style.left = `${point.x}px`;
+    dot.style.top = `${point.y}px`;
+    dot.style.setProperty('--point-w', `${point.size * (point.seed % 5 === 0 ? 1.5 : 1)}px`);
+    dot.style.setProperty('--point-h', `${point.size}px`);
+    dot.style.setProperty('--point-color', color);
+    dot.style.setProperty('--point-rotation', `${point.seed * 23 % 80 - 40}deg`);
+    field.append(dot);
+  }
+  const stars = [];
+  const starTarget = mobile ? 4 : 5;
+  for (let seed = 227; stars.length < starTarget && seed < 2200; seed++) {
+    const x = 18 + radicalInverse(seed, 2) * (width - 36);
+    const y = 22 + radicalInverse(seed, 3) * (height - 44);
+    const centerCollision = x > centerBounds.left - 24 && x < centerBounds.right + 24
+      && y > centerBounds.top - 24 && y < centerBounds.bottom + 24;
+    const artCollision = artwork.some(item => Math.abs(x - item.x) < item.size / 2 + 14
+      && Math.abs(y - item.y) < item.size / 2 + 14);
+    const crowded = [...points, ...stars].some(point => Math.hypot(point.x - x, point.y - y) < (mobile ? 34 : 50));
+    if (centerCollision || artCollision || crowded) continue;
+    stars.push({ x, y, seed });
+  }
+  for (const star of stars) {
+    const element = document.createElement('span');
+    element.className = 'sky-star';
+    element.style.left = `${star.x}px`;
+    element.style.top = `${star.y}px`;
+    element.style.setProperty('--star-size', `${8 + star.seed % 5}px`);
+    element.style.setProperty('--star-color', star.seed % 4 === 0 ? '#EACB91' : star.seed % 2 === 0 ? '#BFE69A' : '#F2EFEA');
+    element.style.setProperty('--star-rotation', `${star.seed * 19 % 45}deg`);
+    field.append(element);
+  }
 }
 
 const planes = [];
@@ -244,7 +309,7 @@ function placeBoard() {
     center.style.setProperty('--center-gap', `${gap}px`);
     center.style.left = `${width / 2}px`;
     center.style.top = `${centerY}px`;
-    if (primary) center.setAttribute('aria-label', `${imageLabels[14]}. ${quotes[14]}`);
+    placeDecorations(plane, width, height, mobile, bounds);
   });
 }
 
