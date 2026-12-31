@@ -7,6 +7,7 @@
   --timeline-blue: #5fa9c0;
   color: var(--timeline-ink);
   overflow: clip;
+  padding-block-start: 64px;
 }
 
 .timeline-body {
@@ -328,6 +329,10 @@
     height: min(400px, 100%);
   }
   .timeline-footer { height: 432px; }
+}
+
+@media (max-width: 700px) {
+  .journey { padding-block-start: 48px; }
 }
 
 @media (max-width: 380px) {

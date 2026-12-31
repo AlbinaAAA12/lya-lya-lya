@@ -45,11 +45,21 @@ let gridShiftX = 0;
 let gridShiftY = 0;
 let down = false;
 let dragged = false;
+let gestureCanceled = false;
+let gesturePointerId = null;
+let gesturePointerType = '';
+let gestureTarget = null;
+let gestureStartTime = 0;
 let startX = 0;
 let startY = 0;
 let lastX = 0;
 let lastY = 0;
 let lastDragSound = 0;
+let dragSamples = [];
+let inertiaFrame = 0;
+let inertiaVelocityX = 0;
+let inertiaVelocityY = 0;
+let inertiaLastTime = 0;
 let currentTile = null;
 let tipRevision = 0;
 let autoFrame = 0;
@@ -105,7 +115,7 @@ async function showTip(item) {
 
 function attachInteractions(item, { central = false, focusable = true } = {}) {
   item.addEventListener('pointerenter', event => {
-    if (down && dragged) return;
+    if (down) return;
     stopAutoPan();
     mouseOverWidget = true;
     play('hover');
@@ -524,6 +534,69 @@ function stopAutoPan() {
   mouseDeltaY = 0;
 }
 
+function stopInertia() {
+  if (inertiaFrame) cancelAnimationFrame(inertiaFrame);
+  inertiaFrame = 0;
+  inertiaVelocityX = 0;
+  inertiaVelocityY = 0;
+  inertiaLastTime = 0;
+}
+
+function inertiaTick(timestamp) {
+  inertiaFrame = 0;
+  if (reduceMotion || !heroIsVisible) {
+    stopInertia();
+    return;
+  }
+  const deltaTime = inertiaLastTime ? Math.min(.05, (timestamp - inertiaLastTime) / 1000) : 1 / 60;
+  inertiaLastTime = timestamp;
+  moveBoard(inertiaVelocityX * deltaTime, inertiaVelocityY * deltaTime);
+  const friction = Math.exp(-deltaTime / .2);
+  inertiaVelocityX *= friction;
+  inertiaVelocityY *= friction;
+  if (Math.hypot(inertiaVelocityX, inertiaVelocityY) > 24) {
+    inertiaFrame = requestAnimationFrame(inertiaTick);
+  } else {
+    stopInertia();
+  }
+}
+
+function startInertia(velocityX, velocityY) {
+  if (reduceMotion || !heroIsVisible) return;
+  const speed = Math.hypot(velocityX, velocityY);
+  if (speed > 1400) {
+    velocityX *= 1400 / speed;
+    velocityY *= 1400 / speed;
+  }
+  if (Math.hypot(velocityX, velocityY) < 80) return;
+  inertiaVelocityX = velocityX;
+  inertiaVelocityY = velocityY;
+  inertiaLastTime = 0;
+  inertiaFrame = requestAnimationFrame(inertiaTick);
+}
+
+function cancelGesture(suppressClick = true) {
+  if (!down) return;
+  down = false;
+  gestureCanceled = true;
+  dragged = suppressClick;
+  hideTip();
+  try {
+    if (gestureTarget?.hasPointerCapture?.(gesturePointerId)) gestureTarget.releasePointerCapture(gesturePointerId);
+  } catch {}
+}
+
+function recentDragVelocity() {
+  const now = performance.now();
+  const samples = dragSamples.filter(sample => now - sample.time <= 120);
+  if (samples.length < 2) return { x: 0, y: 0 };
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  if (now - last.time > 90) return { x: 0, y: 0 };
+  const delta = Math.max(1, last.time - first.time);
+  return { x: (last.x - first.x) * 1000 / delta, y: (last.y - first.y) * 1000 / delta };
+}
+
 function autoPanFrame(timestamp) {
   autoFrame = 0;
   if (reduceMotion || !mouseInsideBoard || mouseOverWidget || !heroIsVisible || down) return;
@@ -569,57 +642,124 @@ board.addEventListener('pointermove', event => {
   if (mouseOverWidget) stopAutoPan();
   else startAutoPan();
 });
-board.addEventListener('pointerleave', () => {
+board.addEventListener('pointerleave', event => {
+  if (event.pointerType === 'touch') return;
   mouseInsideBoard = false;
   mouseOverWidget = false;
   stopAutoPan();
+  stopInertia();
+  if (down) cancelGesture(true);
 });
 
 const visibilityObserver = new IntersectionObserver(entries => {
   heroIsVisible = entries.some(entry => entry.isIntersecting);
-  if (!heroIsVisible) stopAutoPan();
+  if (!heroIsVisible) {
+    stopAutoPan();
+    stopInertia();
+  }
   else if (mouseInsideBoard && !mouseOverWidget) startAutoPan();
 }, { threshold: .05 });
 visibilityObserver.observe(stage);
 
 board.addEventListener('pointerdown', event => {
+  stopInertia();
   down = true;
   dragged = false;
+  gestureCanceled = false;
+  gesturePointerId = event.pointerId;
+  gesturePointerType = event.pointerType;
+  gestureTarget = event.target.closest('.hero-item') || board;
+  gestureStartTime = performance.now();
   stopAutoPan();
   startX = lastX = event.clientX;
   startY = lastY = event.clientY;
+  dragSamples = [{ x: event.clientX, y: event.clientY, time: gestureStartTime }];
 });
 window.addEventListener('pointermove', event => {
-  if (!down) return;
+  if (!down || event.pointerId !== gesturePointerId) return;
   const dx = event.clientX - lastX;
   const dy = event.clientY - lastY;
-  if (Math.abs(event.clientX - startX) + Math.abs(event.clientY - startY) > 8) {
+  const totalX = event.clientX - startX;
+  const totalY = event.clientY - startY;
+  const distanceX = Math.abs(totalX);
+  const distanceY = Math.abs(totalY);
+  const pointerIsTouch = gesturePointerType === 'touch';
+  if (pointerIsTouch && distanceY >= 6 && distanceY > distanceX * 1.15 && !dragged) {
+    cancelGesture(true);
+    return;
+  }
+  const dragThreshold = pointerIsTouch ? 6 : 4;
+  const thresholdReached = pointerIsTouch
+    ? distanceX >= dragThreshold && distanceX > distanceY * 1.15
+    : Math.hypot(totalX, totalY) >= dragThreshold;
+  if (!dragged && thresholdReached) {
     if (!dragged) hideTip();
     dragged = true;
-  }
-  if (dragged) {
+    try { gestureTarget.setPointerCapture(event.pointerId); } catch {}
+    moveBoard(totalX, totalY);
+    dragSamples = [{ x: event.clientX, y: event.clientY, time: performance.now() }];
+  } else if (dragged) {
+    const rect = board.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+      cancelGesture(true);
+      stopInertia();
+      return;
+    }
     moveBoard(dx, dy);
-    if (performance.now() - lastDragSound > 180) {
+    const now = performance.now();
+    dragSamples.push({ x: event.clientX, y: event.clientY, time: now });
+    dragSamples = dragSamples.filter(sample => now - sample.time <= 140);
+    if (now - lastDragSound > 180) {
       play('drag');
-      lastDragSound = performance.now();
+      lastDragSound = now;
     }
   }
   lastX = event.clientX;
   lastY = event.clientY;
 });
-window.addEventListener('pointerup', () => {
+window.addEventListener('pointerup', event => {
+  if (event.pointerId !== gesturePointerId) return;
+  const endedInBoard = event.clientX >= board.getBoundingClientRect().left
+    && event.clientX <= board.getBoundingClientRect().right
+    && event.clientY >= board.getBoundingClientRect().top
+    && event.clientY <= board.getBoundingClientRect().bottom;
+  const shouldInertial = down && dragged && !gestureCanceled && endedInBoard;
+  const velocity = shouldInertial ? recentDragVelocity() : { x: 0, y: 0 };
+  try {
+    if (gestureTarget?.hasPointerCapture?.(gesturePointerId)) gestureTarget.releasePointerCapture(gesturePointerId);
+  } catch {}
   down = false;
-  if (mouseInsideBoard && !mouseOverWidget) startAutoPan();
-  setTimeout(() => { dragged = false; }, 50);
+  if (shouldInertial) startInertia(velocity.x, velocity.y);
+  if (gestureCanceled || dragged) setTimeout(() => { dragged = false; gestureCanceled = false; }, 60);
+  gesturePointerId = null;
+  gestureTarget = null;
 });
 window.addEventListener('pointercancel', () => {
+  stopInertia();
   down = false;
-  dragged = false;
+  dragged = true;
+  gestureCanceled = true;
   hideTip();
+  gesturePointerId = null;
+  gestureTarget = null;
+  setTimeout(() => { dragged = false; gestureCanceled = false; }, 60);
 });
 document.addEventListener('pointerdown', event => {
   if (!event.target.closest('.hero-item')) hideTip();
 });
+board.addEventListener('wheel', event => {
+  const shifted = event.shiftKey && Math.abs(event.deltaX) < Math.abs(event.deltaY);
+  const horizontal = shifted ? event.deltaY : event.deltaX;
+  if (Math.abs(horizontal) < .1 || (!shifted && Math.abs(event.deltaX) <= Math.abs(event.deltaY))) return;
+  event.preventDefault();
+  stopAutoPan();
+  stopInertia();
+  moveBoard(-horizontal, 0);
+}, { passive: false });
+window.addEventListener('scroll', () => {
+  stopInertia();
+  if (down && gesturePointerType === 'touch' && !dragged) cancelGesture(true);
+}, { passive: true });
 window.addEventListener('blur', hideTip);
 window.addEventListener('resize', placeBoard);
 document.querySelector('.scroll-hint').addEventListener('click', () => play('click'));
